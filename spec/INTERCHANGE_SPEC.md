@@ -81,3 +81,37 @@ their absence.
   export failures, ~0.05%) emit fp_bag null.
 - Size reality: ~0.9-1.1 KB/row at RH name lengths → ~95-115 MB raw /
   ~20 MB gz for 104k rows; ~660 KB gz for comfy's 860.
+
+## Amendments (recorded deviations + measured facts, 2026-09-22)
+
+Recorded after the RH emitter shipped (T4 item 6; RH-workflow commit
+8a2f97a). The contract above stays FROZEN — these are implementation
+notes a future implementer must know, not semantic changes.
+
+- **RH facet filenames + headers (deliberate deviation from §"Optional
+  facet files")**: the RH emitter writes `snapshots/interchange-models.jsonl.gz`
+  and `snapshots/interchange-tags.jsonl.gz` — NOT bare `models.jsonl` /
+  `tags.jsonl` — with headers `{"header":true,"facet":"models"|"tags",
+  "emitted_at":…,"vendor_sha":…,"fp_spec":null,"row_count":null}`.
+  Reason: the joiner's inbox glob parses every `data/inbox/*.jsonl[.gz]`
+  as INTERCHANGE rows, so a bare-named facet file would be silently
+  mis-parsed as interchange data. Distinct names make mis-routing
+  impossible; the `fp_spec: null` header makes a mis-route fail LOUDLY
+  (read_interchange raises on fp_spec != 1). The meta v1 fetch step must
+  route ONLY `interchange.jsonl.gz` into the inbox.
+- **Weekly cadence, RH implementation**: self-scheduled via the RH
+  crawl_state key `interchange_emit` (emit iff never or ≥7d since last),
+  not a cron string — self-healing across missed/extra runs; the first
+  run after deploy bootstraps. `--interchange-force` re-emits manually.
+- **Measured at full corpus (2026-09-22 smoke, 109,658 rows)**: emission
+  7.3s, peak RSS ~23MB (streaming), 17.9 MB main + 2.9 MB models +
+  1.4 MB tags gz. Joiner clustering green at that scale (9.5s):
+  8,846 auto-merged entities (same-platform PAIRS passing all guards),
+  13,209 review clusters, largest bag group 503 members (the re-publish
+  pattern), null-fp rows 0.11%.
+- **⚠ joiner._related_edges does not scale past ~1-2k rows**: the
+  inverted index over node types makes common types (e.g.
+  CheckpointLoaderSimple, ~100k rows) produce ~10^10 pair operations at
+  109k rows. It must gain a cap (e.g. skip types whose posting list
+  exceeds N rows) or a min-shared threshold BEFORE the first real
+  two-platform join (meta v1 work item).
